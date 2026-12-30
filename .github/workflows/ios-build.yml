@@ -1,0 +1,78 @@
+name: iOS build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "AetherPS4-iOS/**"
+      - "src/**"
+      - "CMakeLists.txt"
+      - "externals/CMakeLists.txt"
+      - "runtime/scripts/build-ios-core.sh"
+      - ".github/workflows/ios-build.yml"
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Show build environment
+        run: |
+          xcodebuild -version
+          sw_vers
+      - name: Prepare build tools
+        shell: bash
+        run: |
+          command -v cmake >/dev/null || brew install cmake
+          command -v ninja >/dev/null || brew install ninja
+      - name: Build emulator core
+        shell: bash
+        run: |
+          set -o pipefail
+          bash runtime/scripts/build-ios-core.sh 2>&1 | tee "$RUNNER_TEMP/core-build.log"
+      - name: Build iOS app
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project AetherPS4-iOS/AetherPS4-iOS.xcodeproj \
+            -scheme AetherPS4-iOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ios-build" \
+            CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | tee "$RUNNER_TEMP/ios-build.log"
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/ios-build/Build/Products/Release-iphoneos/AetherPS4-iOS.app"
+          test -d "$app"
+          mkdir -p "$RUNNER_TEMP/package/Payload"
+          cp -R "$app" "$RUNNER_TEMP/package/Payload/"
+          cd "$RUNNER_TEMP/package"
+          zip -qr "$RUNNER_TEMP/AetherPS4-unsigned.ipa" Payload
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: AetherPS4-unsigned
+          path: ${{ runner.temp }}/AetherPS4-unsigned.ipa
+          if-no-files-found: error
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-log
+          path: ${{ runner.temp }}/ios-build.log
+          if-no-files-found: warn
+      - name: Upload core build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-build-log
+          path: ${{ runner.temp }}/core-build.log
+          if-no-files-found: warn

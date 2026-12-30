@@ -112,7 +112,9 @@ final class GameLibrary {
             let relativeGameDir = useExternal ? "\(contentId)" : "AetherPS4/games/\(contentId)"
             let gameDir = destinationRoot.appendingPathComponent(relativeGameDir)
             try? FileManager.default.createDirectory(at: destinationRoot, withIntermediateDirectories: true)
-            try? FileManager.default.removeItem(at: gameDir)
+            guard !FileManager.default.fileExists(atPath: gameDir.path) else {
+                return .failure(PkgImportError(message: "This game already has an installation folder. The existing files were kept."))
+            }
 
             let extractStatus = bachata_pkg_extract(fd, gameDir.path, nil, nil, nil)
             guard extractStatus == 0 else {
